@@ -1,4 +1,4 @@
-name: Build Windows 7 EXE
+name: Build Windows 7 EXE and Installer
 
 on:
   push:
@@ -23,6 +23,27 @@ jobs:
           echo "C:\Program Files\Python38" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           echo "C:\Program Files\Python38\Scripts" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
+      - name: Extract Windows Calculator icon (fallback to generated Win7 icon)
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $extracted = $false
+          foreach ($candidate in @("$env:WINDIR\System32\calc.exe", "$env:WINDIR\System32\shell32.dll")) {
+            if (Test-Path $candidate) {
+              $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($candidate)
+              if ($icon -ne $null) {
+                $fs = New-Object System.IO.FileStream("calculator.ico", [System.IO.FileMode]::Create)
+                $icon.Save($fs)
+                $fs.Close()
+                $extracted = $true
+                break
+              }
+            }
+          }
+          if (-not $extracted) {
+            throw "Failed to create calculator.ico"
+          }
+
       - name: Install PyInstaller
         shell: pwsh
         run: |
@@ -30,13 +51,55 @@ jobs:
           python -m pip install --upgrade "pip<25"
           python -m pip install "pyinstaller==5.13.2"
 
-      - name: Build single-file EXE
+      - name: Build single-file EXE with icon
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name "Win7-Smart-Calculator" calculator.py
+          pyinstaller --noconfirm --onefile --windowed --icon "calculator.ico" --add-data "calculator.ico;." --name "Win7-Smart-Calculator" calculator.py
 
-      - name: Upload EXE Artifact
+      - name: Build Windows Setup Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          $iss = @"
+          [Setup]
+          AppName=Win7 Smart Calculator
+          AppVersion=1.1.0
+          AppPublisher=TechSomadhan
+          DefaultDirName={autopf}\Win7 Smart Calculator
+          DefaultGroupName=Win7 Smart Calculator
+          OutputDir=dist
+          OutputBaseFilename=Win7-Smart-Calculator-Setup
+          SetupIconFile=calculator.ico
+          UninstallDisplayIcon={app}\Win7-Smart-Calculator.exe
+          Compression=lzma2
+          SolidCompression=yes
+          ArchitecturesInstallIn64BitMode=x64compatible
+
+          [Tasks]
+          Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"
+
+          [Files]
+          Source: "dist\Win7-Smart-Calculator.exe"; DestDir: "{app}"; Flags: ignoreversion
+          Source: "calculator.ico"; DestDir: "{app}"; Flags: ignoreversion
+
+          [Icons]
+          Name: "{group}\Win7 Smart Calculator"; Filename: "{app}\Win7-Smart-Calculator.exe"; IconFilename: "{app}\calculator.ico"
+          Name: "{group}\Uninstall Win7 Smart Calculator"; Filename: "{uninstallexe}"
+          Name: "{autodesktop}\Win7 Smart Calculator"; Filename: "{app}\Win7-Smart-Calculator.exe"; IconFilename: "{app}\calculator.ico"; Tasks: desktopicon
+
+          [Run]
+          Filename: "{app}\Win7-Smart-Calculator.exe"; Description: "Launch Win7 Smart Calculator"; Flags: nowait postinstall skipifsilent
+          "@
+          Set-Content -Path "installer.iss" -Value $iss -Encoding UTF8
+          & $iscc "installer.iss"
+
+      - name: Upload EXE and Setup Installer Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Win7-Smart-Calculator-exe
-          path: dist/Win7-Smart-Calculator.exe
+          path: |
+            dist/Win7-Smart-Calculator.exe
+            dist/Win7-Smart-Calculator-Setup.exe
