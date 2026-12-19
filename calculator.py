@@ -56,6 +56,47 @@ def _int_to_south_asian_words(n):
     return " ".join(parts)
 
 
+def format_south_asian_amount(value_str):
+    cleaned = str(value_str).strip().replace(",", "")
+    if cleaned in ("", "Cannot divide by zero", "Invalid input"):
+        return ""
+    try:
+        num = float(cleaned)
+    except ValueError:
+        return ""
+    if math.isnan(num) or math.isinf(num):
+        return ""
+
+    rounded = round(num, 2)
+    if abs(rounded) == 0.0:
+        rounded = 0.0
+
+    sign = "-" if rounded < 0 else ""
+    abs_val = abs(rounded)
+    whole = int(abs_val)
+    frac = int(round((abs_val - whole) * 100))
+    if frac == 100:
+        whole += 1
+        frac = 0
+
+    whole_str = str(whole)
+    if len(whole_str) > 3:
+        last3 = whole_str[-3:]
+        rest = whole_str[:-3]
+        groups = []
+        while len(rest) > 2:
+            groups.append(rest[-2:])
+            rest = rest[:-2]
+        if rest:
+            groups.append(rest)
+        groups.reverse()
+        grouped_whole = ",".join(groups) + "," + last3
+    else:
+        grouped_whole = whole_str
+
+    return f"{sign}{grouped_whole}.{frac:02d}"
+
+
 def number_to_words(value_str):
     cleaned = str(value_str).strip().replace(",", "")
     if cleaned in ("", "Cannot divide by zero", "Invalid input"):
@@ -84,21 +125,11 @@ def number_to_words(value_str):
     return f"{prefix}{whole_words} Only."
 
 
-def format_total_with_words(value_str):
-    cleaned = str(value_str).strip().replace(",", "")
-    if cleaned in ("", "Cannot divide by zero", "Invalid input"):
+def format_in_word_tk(value_str):
+    words_str = number_to_words(value_str)
+    if not words_str:
         return ""
-    try:
-        num = float(cleaned)
-    except ValueError:
-        return ""
-    if math.isnan(num) or math.isinf(num):
-        return ""
-    if abs(round(num, 2)) == 0.0:
-        num = 0.0
-    amount_str = f"{num:.2f}"
-    words_str = number_to_words(amount_str)
-    return f"{amount_str} In word {words_str}"
+    return f"In Word Tk. {words_str}"
 
 
 class Win7SmartCalculator(tk.Tk):
@@ -130,7 +161,8 @@ class Win7SmartCalculator(tk.Tk):
         self.expr_var = tk.StringVar(value="")
         self.disp_var = tk.StringVar(value="0")
         self.mem_var = tk.StringVar(value="")
-        self.words_var = tk.StringVar(value=format_total_with_words("0"))
+        self.total_var = tk.StringVar(value=format_south_asian_amount("0"))
+        self.words_var = tk.StringVar(value=format_in_word_tk("0"))
         self.bulk_op_var = tk.StringVar(value="+")
         self.bulk_result_var = tk.StringVar(value="Result: 0")
 
@@ -141,7 +173,14 @@ class Win7SmartCalculator(tk.Tk):
 
     def _update_words(self, value_str=None):
         target = self.disp_var.get() if value_str is None else value_str
-        self.words_var.set(format_total_with_words(target))
+        self.total_var.set(format_south_asian_amount(target))
+        self.words_var.set(format_in_word_tk(target))
+
+    def copy_total(self):
+        text = self.total_var.get().strip()
+        if text:
+            self.clipboard_clear()
+            self.clipboard_append(text)
 
     def copy_words(self):
         text = self.words_var.get().strip()
@@ -160,8 +199,8 @@ class Win7SmartCalculator(tk.Tk):
         menubar.add_cascade(label="View", menu=view_menu)
 
         edit_menu = tk.Menu(menubar, tearoff=0)
-        edit_menu.add_command(label="Copy Result (Ctrl+C)", command=self.copy_display)
-        edit_menu.add_command(label="Copy Total & In Word (Ctrl+W)", command=self.copy_words)
+        edit_menu.add_command(label="Copy Total (Ctrl+C)", command=self.copy_total)
+        edit_menu.add_command(label="Copy In Word (Ctrl+W)", command=self.copy_words)
         edit_menu.add_command(label="Paste Number (Ctrl+V)", command=self.paste_display)
         edit_menu.add_separator()
         edit_menu.add_command(label="Copy Full Preview", command=self.copy_tape)
@@ -464,17 +503,52 @@ class Win7SmartCalculator(tk.Tk):
             command=lambda: self.bulk_input.delete("1.0", "end"),
         ).pack(side="left", expand=True, fill="x", padx=(2, 0))
 
-        # Bottom Total & In Word box across the window
-        words_frame = tk.LabelFrame(
+        # Separate Total box with its own Copy button
+        total_frame = tk.LabelFrame(
             outer,
-            text="Total & In Word",
+            text="Total",
             font=("Segoe UI", 8, "bold"),
             bg="#D9E4F1",
             fg="#1F3B5B",
             padx=5,
             pady=3,
         )
-        words_frame.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(6, 0))
+        total_frame.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(6, 0))
+
+        total_entry = tk.Entry(
+            total_frame,
+            textvariable=self.total_var,
+            font=("Consolas", 10, "bold"),
+            fg="#111111",
+            readonlybackground="#FFFFFF",
+            state="readonly",
+            relief="sunken",
+            borderwidth=1,
+        )
+        total_entry.pack(side="left", fill="x", expand=True, padx=(0, 6), ipady=2)
+
+        tk.Button(
+            total_frame,
+            text="Copy Total",
+            font=("Segoe UI", 8, "bold"),
+            bg="#CFE2F3",
+            relief="groove",
+            padx=10,
+            pady=2,
+            command=self.copy_total,
+        ).pack(side="right")
+
+        # Separate In Word box with its own Copy button
+        words_frame = tk.LabelFrame(
+            outer,
+            text="In Word",
+            font=("Segoe UI", 8, "bold"),
+            bg="#D9E4F1",
+            fg="#1F3B5B",
+            padx=5,
+            pady=3,
+        )
+        words_frame.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(4, 0))
 
         words_entry = tk.Entry(
             words_frame,
@@ -490,7 +564,7 @@ class Win7SmartCalculator(tk.Tk):
 
         tk.Button(
             words_frame,
-            text="Copy",
+            text="Copy Word",
             font=("Segoe UI", 8, "bold"),
             bg="#CFE2F3",
             relief="groove",
