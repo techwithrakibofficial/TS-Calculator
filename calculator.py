@@ -1,7 +1,14 @@
+import os
 import re
+import sys
 import math
 import tkinter as tk
 from tkinter import ttk, messagebox
+
+
+def get_resource_path(relative_path):
+    base_path = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base_path, relative_path)
 
 
 class Win7SmartCalculator(tk.Tk):
@@ -11,6 +18,13 @@ class Win7SmartCalculator(tk.Tk):
         self.resizable(False, False)
         self.configure(bg="#D9E4F1")
 
+        icon_path = get_resource_path("calculator.ico")
+        if os.path.exists(icon_path):
+            try:
+                self.iconbitmap(default=icon_path)
+            except Exception:
+                pass
+
         self.current = "0"
         self.pending_value = None
         self.pending_op = None
@@ -19,7 +33,7 @@ class Win7SmartCalculator(tk.Tk):
         self.last_op = None
         self.last_operand = None
 
-        self.pinned = False
+        self.pinned = True
         self.tape_visible = True
         self.bulk_visible = False
 
@@ -32,6 +46,7 @@ class Win7SmartCalculator(tk.Tk):
         self._build_menu()
         self._build_layout()
         self._bind_keys()
+        self.attributes("-topmost", True)
 
     def _build_menu(self):
         menubar = tk.Menu(self)
@@ -58,7 +73,7 @@ class Win7SmartCalculator(tk.Tk):
                 "About",
                 "Windows 7 Smart Calculator\n"
                 "- Side Step-by-Step Preview\n"
-                "- Always on Top Pin\n"
+                "- Always on Top Pin (ON by default)\n"
                 "- Word / Excel Bulk Row Calculator\n"
                 "TechSomadhan",
             ),
@@ -75,9 +90,9 @@ class Win7SmartCalculator(tk.Tk):
 
         self.pin_btn = tk.Button(
             toolbar,
-            text="Pin: OFF",
+            text="Pin: ON",
             font=("Segoe UI", 8, "bold"),
-            bg="#E9F0F8",
+            bg="#FCD675",
             relief="groove",
             padx=8,
             pady=2,
