@@ -11,6 +11,96 @@ def get_resource_path(relative_path):
     return os.path.join(base_path, relative_path)
 
 
+_ONES = [
+    "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+    "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen",
+    "Seventeen", "Eighteen", "Nineteen",
+]
+_TENS = [
+    "", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety",
+]
+
+
+def _under_hundred(n):
+    if n < 20:
+        return _ONES[n]
+    tens, rem = divmod(n, 10)
+    return _TENS[tens] + (f" {_ONES[rem]}" if rem else "")
+
+
+def _under_thousand(n):
+    hundreds, rem = divmod(n, 100)
+    parts = []
+    if hundreds:
+        parts.append(f"{_ONES[hundreds]} Hundred")
+    if rem:
+        parts.append(_under_hundred(rem))
+    return " ".join(parts)
+
+
+def _int_to_south_asian_words(n):
+    if n == 0:
+        return "Zero"
+    parts = []
+    crore, n = divmod(n, 10000000)
+    if crore:
+        parts.append(f"{_int_to_south_asian_words(crore)} Crore")
+    lac, n = divmod(n, 100000)
+    if lac:
+        parts.append(f"{_under_hundred(lac)} Lac")
+    thousand, n = divmod(n, 1000)
+    if thousand:
+        parts.append(f"{_under_hundred(thousand)} Thousand")
+    if n:
+        parts.append(_under_thousand(n))
+    return " ".join(parts)
+
+
+def number_to_words(value_str):
+    cleaned = str(value_str).strip().replace(",", "")
+    if cleaned in ("", "Cannot divide by zero", "Invalid input"):
+        return ""
+    try:
+        num = float(cleaned)
+    except ValueError:
+        return ""
+    if math.isnan(num) or math.isinf(num):
+        return ""
+
+    prefix = "Minus " if num < 0 else ""
+    num = abs(num)
+
+    rounded = round(num, 2)
+    whole = int(rounded)
+    frac = int(round((rounded - whole) * 100))
+    if frac == 100:
+        whole += 1
+        frac = 0
+
+    whole_words = _int_to_south_asian_words(whole)
+    if frac > 0:
+        frac_words = _under_hundred(frac)
+        return f"{prefix}{whole_words} Point {frac_words} Only."
+    return f"{prefix}{whole_words} Only."
+
+
+def format_total_with_words(value_str):
+    cleaned = str(value_str).strip().replace(",", "")
+    if cleaned in ("", "Cannot divide by zero", "Invalid input"):
+        return ""
+    try:
+        num = float(cleaned)
+    except ValueError:
+        return ""
+    if math.isnan(num) or math.isinf(num):
+        return ""
+    if abs(round(num, 2)) == 0.0:
+        num = 0.0
+    amount_str = f"{num:.2f}"
+    words_str = number_to_words(amount_str)
+    return f"{amount_str} In word {words_str}"
+
+
 class Win7SmartCalculator(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -40,6 +130,7 @@ class Win7SmartCalculator(tk.Tk):
         self.expr_var = tk.StringVar(value="")
         self.disp_var = tk.StringVar(value="0")
         self.mem_var = tk.StringVar(value="")
+        self.words_var = tk.StringVar(value=format_total_with_words("0"))
         self.bulk_op_var = tk.StringVar(value="+")
         self.bulk_result_var = tk.StringVar(value="Result: 0")
 
@@ -47,6 +138,16 @@ class Win7SmartCalculator(tk.Tk):
         self._build_layout()
         self._bind_keys()
         self.attributes("-topmost", True)
+
+    def _update_words(self, value_str=None):
+        target = self.disp_var.get() if value_str is None else value_str
+        self.words_var.set(format_total_with_words(target))
+
+    def copy_words(self):
+        text = self.words_var.get().strip()
+        if text:
+            self.clipboard_clear()
+            self.clipboard_append(text)
 
     def _build_menu(self):
         menubar = tk.Menu(self)
@@ -60,6 +161,7 @@ class Win7SmartCalculator(tk.Tk):
 
         edit_menu = tk.Menu(menubar, tearoff=0)
         edit_menu.add_command(label="Copy Result (Ctrl+C)", command=self.copy_display)
+        edit_menu.add_command(label="Copy Total & In Word (Ctrl+W)", command=self.copy_words)
         edit_menu.add_command(label="Paste Number (Ctrl+V)", command=self.paste_display)
         edit_menu.add_separator()
         edit_menu.add_command(label="Copy Full Preview", command=self.copy_tape)
@@ -75,6 +177,7 @@ class Win7SmartCalculator(tk.Tk):
                 "- Side Step-by-Step Preview\n"
                 "- Always on Top Pin (ON by default)\n"
                 "- Word / Excel Bulk Row Calculator\n"
+                "- Total & In Word Converter (Lac / Crore)\n"
                 "TechSomadhan",
             ),
         )
@@ -361,6 +464,41 @@ class Win7SmartCalculator(tk.Tk):
             command=lambda: self.bulk_input.delete("1.0", "end"),
         ).pack(side="left", expand=True, fill="x", padx=(2, 0))
 
+        # Bottom Total & In Word box across the window
+        words_frame = tk.LabelFrame(
+            outer,
+            text="Total & In Word",
+            font=("Segoe UI", 8, "bold"),
+            bg="#D9E4F1",
+            fg="#1F3B5B",
+            padx=5,
+            pady=3,
+        )
+        words_frame.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(6, 0))
+
+        words_entry = tk.Entry(
+            words_frame,
+            textvariable=self.words_var,
+            font=("Segoe UI", 9, "bold"),
+            fg="#111111",
+            readonlybackground="#FFFFFF",
+            state="readonly",
+            relief="sunken",
+            borderwidth=1,
+        )
+        words_entry.pack(side="left", fill="x", expand=True, padx=(0, 6), ipady=2)
+
+        tk.Button(
+            words_frame,
+            text="Copy",
+            font=("Segoe UI", 8, "bold"),
+            bg="#CFE2F3",
+            relief="groove",
+            padx=10,
+            pady=2,
+            command=self.copy_words,
+        ).pack(side="right")
+
     def _bind_keys(self):
         for ch in "0123456789.":
             self.bind(ch, lambda e, c=ch: self._handle_key_char(c))
@@ -373,6 +511,7 @@ class Win7SmartCalculator(tk.Tk):
         self.bind("<Control-t>", lambda e: self.toggle_pin())
         self.bind("<Control-h>", lambda e: self.toggle_tape())
         self.bind("<Control-b>", lambda e: self.toggle_bulk())
+        self.bind("<Control-w>", lambda e: self.copy_words())
 
     def _handle_key_char(self, ch):
         if self.focus_get() == self.bulk_input:
@@ -420,6 +559,7 @@ class Win7SmartCalculator(tk.Tk):
             val = float(raw)
             self.current = self.fmt(val)
             self.disp_var.set(self.current)
+            self._update_words(self.current)
             self.reset_next = False
         except Exception:
             pass
@@ -468,6 +608,7 @@ class Win7SmartCalculator(tk.Tk):
             if label not in ("C", "CE"):
                 self.current = "0"
                 self.disp_var.set("0")
+                self._update_words("0")
 
         if label in "0123456789":
             if self.reset_next or self.current == "0":
@@ -476,6 +617,7 @@ class Win7SmartCalculator(tk.Tk):
             else:
                 self.current += label
             self.disp_var.set(self.current)
+            self._update_words(self.current)
             return
 
         if label == ".":
@@ -485,6 +627,7 @@ class Win7SmartCalculator(tk.Tk):
             elif "." not in self.current:
                 self.current += "."
             self.disp_var.set(self.current)
+            self._update_words(self.current)
             return
 
         if label == "←":
@@ -493,11 +636,13 @@ class Win7SmartCalculator(tk.Tk):
                 if self.current == "-":
                     self.current = "0"
                 self.disp_var.set(self.current)
+                self._update_words(self.current)
             return
 
         if label == "CE":
             self.current = "0"
             self.disp_var.set("0")
+            self._update_words("0")
             return
 
         if label == "C":
@@ -509,6 +654,7 @@ class Win7SmartCalculator(tk.Tk):
             self.reset_next = False
             self.expr_var.set("")
             self.disp_var.set("0")
+            self._update_words("0")
             self.log_tape("--- C (Clear) ---")
             return
 
@@ -516,6 +662,7 @@ class Win7SmartCalculator(tk.Tk):
             val = -self._to_float(self.current)
             self.current = self.fmt(val)
             self.disp_var.set(self.current)
+            self._update_words(self.current)
             return
 
         if label == "√":
@@ -527,6 +674,7 @@ class Win7SmartCalculator(tk.Tk):
                 self.log_tape(f"√({self.fmt(val)}) = {self.fmt(res)}")
                 self.current = self.fmt(res)
             self.disp_var.set(self.current)
+            self._update_words(self.current)
             self.reset_next = True
             return
 
@@ -539,6 +687,7 @@ class Win7SmartCalculator(tk.Tk):
                 self.log_tape(f"1 / {self.fmt(val)} = {self.fmt(res)}")
                 self.current = self.fmt(res)
             self.disp_var.set(self.current)
+            self._update_words(self.current)
             self.reset_next = True
             return
 
@@ -548,6 +697,7 @@ class Win7SmartCalculator(tk.Tk):
             res = base * (val / 100.0)
             self.current = self.fmt(res)
             self.disp_var.set(self.current)
+            self._update_words(self.current)
             self.reset_next = True
             return
 
@@ -558,6 +708,7 @@ class Win7SmartCalculator(tk.Tk):
             elif label == "MR":
                 self.current = self.fmt(self.memory)
                 self.disp_var.set(self.current)
+                self._update_words(self.current)
                 self.reset_next = True
             elif label == "MS":
                 self.memory = cur
@@ -582,9 +733,11 @@ class Win7SmartCalculator(tk.Tk):
                     self.pending_value = res
                     self.current = self.fmt(res)
                     self.disp_var.set(self.current)
+                    self._update_words(self.current)
                 except ZeroDivisionError:
                     self.current = "Cannot divide by zero"
                     self.disp_var.set(self.current)
+                    self._update_words(self.current)
                     self.pending_op = None
                     self.pending_value = None
                     return
@@ -610,6 +763,7 @@ class Win7SmartCalculator(tk.Tk):
                     self.expr_var.set("")
                     self.current = self.fmt(res)
                     self.disp_var.set(self.current)
+                    self._update_words(self.current)
                     self.reset_next = True
                 elif self.last_op is not None:
                     res = self._apply_op(val, self.last_operand, self.last_op)
@@ -618,10 +772,12 @@ class Win7SmartCalculator(tk.Tk):
                     )
                     self.current = self.fmt(res)
                     self.disp_var.set(self.current)
+                    self._update_words(self.current)
                     self.reset_next = True
             except ZeroDivisionError:
                 self.current = "Cannot divide by zero"
                 self.disp_var.set(self.current)
+                self._update_words(self.current)
                 self.pending_op = None
                 self.pending_value = None
                 self.expr_var.set("")
@@ -675,6 +831,7 @@ class Win7SmartCalculator(tk.Tk):
 
         formatted = self.fmt(res)
         self.bulk_result_var.set(f"Result ({len(nums)} rows): {formatted}")
+        self._update_words(formatted)
         if not self.tape_visible:
             self.toggle_tape()
         if op != "Average":
@@ -689,6 +846,7 @@ class Win7SmartCalculator(tk.Tk):
         if formatted is not None:
             self.current = formatted
             self.disp_var.set(formatted)
+            self._update_words(formatted)
             self.reset_next = True
 
 
